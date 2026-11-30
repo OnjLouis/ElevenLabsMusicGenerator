@@ -102,7 +102,6 @@ struct MainView: View {
                     .disabled(model.planEnabled)
                     .accessibilityHint("Force instrumental output. Command-I. Unavailable with a composition plan.")
                 Toggle("Use composition plan", isOn: $model.planEnabled)
-                    .disabled(model.selectedModel == .v1)
                     .accessibilityHint("Use the current plan instead of the plain prompt. Command-U.")
                 Button("Edit Plan...") { model.editPlan() }
                     .disabled(model.isBusy)
@@ -166,7 +165,6 @@ struct MainView: View {
         }
         .onChange(of: model.preferences.model) { oldValue, value in
             model.modelChanged(from: oldValue, to: value)
-            if value == MusicModel.v1.rawValue { model.planEnabled = false }
             if value == MusicModel.soundEffects.rawValue && model.preferences.format.hasPrefix("mp3_48000") {
                 model.preferences.format = AudioFormat.mp3_44100_192.rawValue
                 model.addStatus("Sound Effects selected. Output changed to MP3 44.1 kHz, 192 kbps.")

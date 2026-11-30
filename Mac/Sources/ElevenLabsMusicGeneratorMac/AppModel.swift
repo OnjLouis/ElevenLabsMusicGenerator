@@ -60,7 +60,9 @@ final class AppModel: ObservableObject {
     private let service = MusicService()
 
     init() {
-        preferences = AppPreferences.load()
+        var migratedMusicV1 = false
+        preferences = AppPreferences.load { migratedMusicV1 = true }
+        if migratedMusicV1 { status.append("Your saved Music v1 selection has changed to Music v2.5.") }
         planEnabled = plan != nil
         do {
             let drafts = try DraftStore.loadPrompts(activeEffects: selectedModel == .soundEffects)
@@ -239,9 +241,8 @@ final class AppModel: ObservableObject {
 
     private func importPlan(_ url: URL) throws {
         let imported = try CompositionPlan.decodePayload(Data(contentsOf: url))
-        if selectedModel == .v1 || isSoundEffect {
-            if isSoundEffect { soundEffectPrompt = prompt }
-            else { longMusicPrompt = prompt }
+        if isSoundEffect {
+            soundEffectPrompt = prompt
             skipNextModelDraftCapture = true
             preferences.model = MusicModel.v25.rawValue
             prompt = longMusicPrompt ?? ""
@@ -320,7 +321,8 @@ final class AppModel: ObservableObject {
         guard let request = pendingRequest else { return "" }
         let existing = request.variations - pendingIndices.count
         let kept = existing > 0 ? "\n\(existing) completed \(existing == 1 ? "variation" : "variations") will be kept unchanged." : ""
-        return request.confirmationIntro(pendingCount: pendingIndices.count) + "\nModel: \(request.model.title)\nFormat: \(request.format.title)" + kept + "\nElevenLabs credits may be charged for each new request."
+        let modelWarning = existing > 0 && !request.isSoundEffect ? "\nExisting tracks may use a different model. Only continue if you want to add tracks from the selected model to this batch." : ""
+        return request.confirmationIntro(pendingCount: pendingIndices.count) + "\nModel: \(request.model.title)\nFormat: \(request.format.title)" + kept + modelWarning + "\nElevenLabs credits may be charged for each new request."
     }
 
     func playSelected() { if let selectedOutput { play([selectedOutput]) } }

@@ -18,7 +18,7 @@ namespace ElevenLabsMusicGenerator
         private readonly ListBox outputs = new ListBox { AccessibleName = "Generated audio", IntegralHeight = false, Dock = DockStyle.Fill };
         private readonly ComboBox modelComboBox;
         private bool updatingModelSelection;
-        private static readonly string[] ModelIds = { MusicGenerationRequest.SoundEffectsModel, "music_v2_5", "music_v2", "music_v1" };
+        private static readonly string[] ModelIds = { MusicGenerationRequest.SoundEffectsModel, "music_v2_5", "music_v2" };
         private readonly TextBox promptTextBox;
         private readonly Label characterCountLabel;
         private readonly ToolStripStatusLabel promptCountStatus;
@@ -114,7 +114,7 @@ namespace ElevenLabsMusicGenerator
             generationOptions = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = true, Padding = new Padding(0, 8, 0, 4) };
             generationOptions.Controls.Add(new Label { Text = "Mo&del:", AutoSize = true, Anchor = AnchorStyles.Left });
             modelComboBox = new ShortcutComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 160, AccessibleName = "Model", AccessibleDescription = "Choose music or sound effects.", ShortcutText = "Alt+D" };
-            modelComboBox.Items.AddRange(new object[] { "Sound Effects v3", "Music v2.5", "Music v2", "Music v1" });
+            modelComboBox.Items.AddRange(new object[] { "Sound Effects v3", "Music v2.5", "Music v2" });
             modelComboBox.SelectedIndex = Array.IndexOf(ModelIds, AppSettings.NormalizeModel(settings.ModelId));
             generationOptions.Controls.Add(modelComboBox);
             generationOptions.Controls.Add(new Label { Text = "&Length in seconds:", AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(3, 7, 3, 3) });
@@ -183,6 +183,7 @@ namespace ElevenLabsMusicGenerator
             var statusLabel = new Label { Text = "&Status log:", AutoSize = true, UseMnemonic = true };
             progressBar = new ProgressBar { Dock = DockStyle.Top, Height = 18, Style = ProgressBarStyle.Continuous, AccessibleName = "Generation progress" };
             statusTextBox = new AccessibleStatusTextBox { Dock = DockStyle.Top, ReadOnly = true, Multiline = true, ScrollBars = ScrollBars.Vertical, Height = 90, TabStop = true, TabIndex = 1, Text = "Ready.", AccessibleName = "Status log", ShortcutText = "Alt+S" };
+            if (settings.MigratedMusicV1) statusTextBox.Text = "Your saved Music v1 selection has changed to Music v2.5.";
             statusPanel.Controls.Add(balanceLabel, 0, 0);
             statusPanel.Controls.Add(balanceTextBox, 0, 1);
             statusPanel.Controls.Add(statusLabel, 0, 2);
@@ -340,6 +341,7 @@ namespace ElevenLabsMusicGenerator
                 Environment.NewLine + "Save generated lyrics and details: " + (request.IncludeDetails ? "Yes" : "No") + "." +
                 Environment.NewLine + "Folder: " + request.OutputFolder + Environment.NewLine + Environment.NewLine + "This will spend ElevenLabs credits.";
             if (plan.ExistingCount > 0) summary += Environment.NewLine + "The " + plan.ExistingCount + " completed track" + (plan.ExistingCount == 1 ? " will" : "s will") + " be kept unchanged.";
+            if (plan.ExistingCount > 0 && !request.IsSoundEffect) summary += Environment.NewLine + "Existing tracks may use a different model. Only continue if you want to add tracks from the selected model to this batch.";
             if (plan.ExistingCount > 0 && request.OutputFormat.StartsWith("mp3_", StringComparison.OrdinalIgnoreCase)) summary += Environment.NewLine + "Existing MP3 duration cannot be verified automatically; confirm these files belong to this batch.";
             if (MessageBox.Show(this, summary, "Confirm generation", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
 
@@ -438,12 +440,6 @@ namespace ElevenLabsMusicGenerator
             {
                 MessageBox.Show(this, "Create or open a composition plan before generating music.", Program.AppName, MessageBoxButtons.OK, MessageBoxIcon.Information);
                 EditPlan();
-                return null;
-            }
-            if (usePlan && settings.ModelId == "music_v1")
-            {
-                MessageBox.Show(this, "Composition plans require Music v2 or v2.5. Choose a music model in the main window.", Program.AppName, MessageBoxButtons.OK, MessageBoxIcon.Information);
-                modelComboBox.Focus();
                 return null;
             }
             var folder = Environment.ExpandEnvironmentVariables((settings.DefaultOutputFolder ?? string.Empty).Trim().Trim('"'));
@@ -593,7 +589,7 @@ namespace ElevenLabsMusicGenerator
                     path.EndsWith(".details.json", StringComparison.OrdinalIgnoreCase))
                 {
                     var imported = MusicCompositionPlan.FromJson(File.ReadAllText(path, Encoding.UTF8));
-                    if (settings.ModelId == "music_v1" || settings.ModelId == MusicGenerationRequest.SoundEffectsModel)
+                    if (settings.ModelId == MusicGenerationRequest.SoundEffectsModel)
                     {
                         SaveGenerationSettings();
                         settings.ModelId = "music_v2_5";
@@ -735,7 +731,7 @@ namespace ElevenLabsMusicGenerator
         private void EditPlan()
         {
             if (generationRunning) return;
-            if (settings.ModelId == "music_v1" || settings.ModelId == MusicGenerationRequest.SoundEffectsModel)
+            if (settings.ModelId == MusicGenerationRequest.SoundEffectsModel)
             {
                 MessageBox.Show(this, "Composition plans require Music v2 or v2.5. Choose a music model in the main window first.", Program.AppName, MessageBoxButtons.OK, MessageBoxIcon.Information);
                 modelComboBox.Focus();

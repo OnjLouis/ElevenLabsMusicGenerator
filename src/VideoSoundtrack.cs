@@ -58,7 +58,7 @@ namespace ElevenLabsMusicGenerator
             if (Videos.Count < 1 || Videos.Count > MaximumVideos) throw new InvalidDataException("Choose from 1 to 10 videos.");
             if (Description.Length > 4100) throw new InvalidDataException("The soundtrack description must not exceed 4100 characters.");
             if (StyleTags.Length > 10) throw new InvalidDataException("Enter no more than 10 style tags, one per line.");
-            if (ModelId != "music_v1" && ModelId != "music_v2" && ModelId != "music_v2_5") throw new InvalidDataException("Choose a Music model for the soundtrack.");
+            if (ModelId != "music_v2" && ModelId != "music_v2_5") throw new InvalidDataException("Choose a Music model for the soundtrack.");
             if (AppSettings.NormalizeOutputFormat(OutputFormat) != OutputFormat) throw new InvalidDataException("Choose a supported soundtrack output format.");
             long bytes = 0; double seconds = 0;
             foreach (var video in Videos)

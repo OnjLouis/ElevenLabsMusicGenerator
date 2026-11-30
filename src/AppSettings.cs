@@ -18,6 +18,7 @@ namespace ElevenLabsMusicGenerator
         public bool CompletionSound { get; set; }
         public int PlaybackDevice { get; set; }
         public string OutputFormat { get; set; }
+        public bool MigratedMusicV1 { get; private set; }
         public string ModelId { get; set; }
         public decimal SoundEffectSeconds { get; set; }
         public bool AutomaticSoundEffectDuration { get; set; }
@@ -64,7 +65,9 @@ namespace ElevenLabsMusicGenerator
             settings.CompletionSound = ReadBool(ini, "Audio", "CompletionSound", false);
             settings.PlaybackDevice = ReadInt(ini, "Audio", "PlaybackDevice", -1, -1, int.MaxValue);
             settings.OutputFormat = NormalizeOutputFormat(ini.Get("General", "OutputFormat", settings.OutputFormat));
-            settings.ModelId = NormalizeModel(ini.Get("General", "ModelId", settings.ModelId));
+            var storedModel = ini.Get("General", "ModelId", settings.ModelId);
+            settings.MigratedMusicV1 = string.Equals(storedModel.Trim(), "music_v1", StringComparison.OrdinalIgnoreCase);
+            settings.ModelId = NormalizeModel(storedModel);
             decimal seconds, influence;
             if (decimal.TryParse(ini.Get("SoundEffects", "Seconds", "5"), NumberStyles.Number, CultureInfo.InvariantCulture, out seconds)) settings.SoundEffectSeconds = Math.Max(0.5m, Math.Min(30m, seconds));
             if (decimal.TryParse(ini.Get("SoundEffects", "PromptInfluence", "0.3"), NumberStyles.Number, CultureInfo.InvariantCulture, out influence)) settings.SoundEffectPromptInfluence = Math.Max(0, Math.Min(1, influence));
@@ -157,7 +160,7 @@ namespace ElevenLabsMusicGenerator
         {
             var candidate = (value ?? string.Empty).Trim().ToLowerInvariant();
             if (MusicGenerationRequest.IsSoundEffectsModel(candidate)) return MusicGenerationRequest.SoundEffectsModel;
-            if (candidate == "music_v1" || candidate == "music_v2" || candidate == "music_v2_5" || candidate == MusicGenerationRequest.SoundEffectsModel) return candidate;
+            if (candidate == "music_v2") return candidate;
             return "music_v2_5";
         }
 

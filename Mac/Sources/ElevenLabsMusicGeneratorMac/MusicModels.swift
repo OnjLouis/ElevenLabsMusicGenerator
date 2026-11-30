@@ -4,15 +4,14 @@ enum MusicModel: String, CaseIterable, Identifiable {
     case soundEffects = "eleven_text_to_sound_v3"
     case v25 = "music_v2_5"
     case v2 = "music_v2"
-    case v1 = "music_v1"
 
     var id: String { rawValue }
     static func fromSavedValue(_ value: String) -> MusicModel? {
-        value == "eleven_text_to_sound_v2" ? .soundEffects : MusicModel(rawValue: value)
+        if value == "music_v1" { return .v25 }
+        return value == "eleven_text_to_sound_v2" ? .soundEffects : MusicModel(rawValue: value)
     }
     var title: String {
         switch self {
-        case .v1: "Music v1"
         case .v2: "Music v2"
         case .v25: "Music v2.5"
         case .soundEffects: "Sound Effects v3"
@@ -228,7 +227,6 @@ struct GenerationRequest {
             return
         }
         if let plan {
-            guard model != .v1 else { throw MusicError.validation("Plans require Music v2 or v2.5.") }
             try plan.validate()
         } else {
             guard !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, prompt.utf16.count <= 4100 else {

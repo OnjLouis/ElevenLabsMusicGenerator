@@ -60,7 +60,7 @@ struct ElevenLabsMusicGeneratorApp: App {
                     .disabled(model.planEnabled || model.isSoundEffect)
                     .keyboardShortcut("i", modifiers: .command)
                 Toggle("Use Composition Plan", isOn: $model.planEnabled)
-                    .disabled(model.selectedModel == .v1 || model.isSoundEffect)
+                    .disabled(model.isSoundEffect)
                     .keyboardShortcut("u", modifiers: .command)
                 Divider()
                 Button("Choose Model") { model.focus(.model) }

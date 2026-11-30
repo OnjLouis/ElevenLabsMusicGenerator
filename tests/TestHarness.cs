@@ -146,13 +146,53 @@ namespace ElevenLabsMusicGenerator.Tests
                 foreach (var combo in dropdowns)
                 {
                     host.Controls.Add(combo); combo.Visible = true; combo.Enabled = true; combo.Items.Clear();
-                    combo.Items.AddRange(new object[] { "MP3 44.1 kHz, 128 kbps", "MP3 48 kHz, 192 kbps", "MP3 48 kHz, 240 kbps", "PCM WAV" });
-                    combo.SelectedIndex = 3; combo.Focus();
+                    combo.Items.AddRange(new object[] { "MP3 44.1 kHz, 128 kbps", "MP3 48 kHz, 192 kbps", "MP3 48 kHz, 240 kbps" });
+                    combo.SelectedIndex = 0; combo.Focus();
                     foreach (char letter in "mp3 48 khz, 240") SendMessage(combo.Handle, 0x0102, new IntPtr(letter), IntPtr.Zero);
                     Assert(Convert.ToString(combo.SelectedItem) == "MP3 48 kHz, 240 kbps" && combo.Focused, combo.AccessibleName + " must support multi-letter navigation including spaces and digits.");
                 }
             }
         }
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern bool GetKeyboardState(byte[] state);
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern bool SetKeyboardState(byte[] state);
+
+        private static void TestWordEditing()
+        {
+            const int keyDown = 0x0100;
+            var original = new byte[256];
+            Assert(GetKeyboardState(original), "Cannot read test thread keyboard state.");
+            using (var editor = new ShortcutTextBox { Multiline = true, Text = "One, two\r\nthree four!" })
+            {
+                var message = Message.Create(editor.Handle, keyDown, (IntPtr)Keys.Back, IntPtr.Zero);
+                var state = (byte[])original.Clone();
+                state[(int)Keys.ControlKey] = 0x80;
+                state[(int)Keys.ShiftKey] = state[(int)Keys.Menu] = 0;
+                try
+                {
+                    Assert(SetKeyboardState(state), "Cannot set test thread keyboard state.");
+                    editor.Select(editor.TextLength - 1, 0);
+                    Assert(Application.FilterMessage(ref message) && editor.Text == "One, two\r\nthree !",
+                        "Control+Backspace must delete the previous word and preserve the suffix.");
+                    editor.Undo();
+                    Assert(editor.Text == "One, two\r\nthree four!", "Word deletion must be undoable.");
+                    editor.Select(3, 7);
+                    Assert(Application.FilterMessage(ref message) && editor.Text == "Onethree four!",
+                        "Delete only the selection, including punctuation and a line break.");
+                    editor.Select(0, 0);
+                    Assert(Application.FilterMessage(ref message) && editor.Text == "Onethree four!", "Start of text is a no-op.");
+                    editor.ReadOnly = true;
+                    Assert(!Application.FilterMessage(ref message), "Leave read-only controls alone.");
+                    editor.ReadOnly = false;
+                    state[(int)Keys.ShiftKey] = 0x80;
+                    SetKeyboardState(state);
+                    Assert(!Application.FilterMessage(ref message), "Do not intercept other editing shortcuts.");
+                }
+                finally { SetKeyboardState(original); }
+            }
+        }
+
         private static void TestVersionHistoryMenu()
         {
             using (var form = new MainForm(null))
@@ -238,6 +278,7 @@ namespace ElevenLabsMusicGenerator.Tests
         {
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
+            Application.AddMessageFilter(new WordDeletionShortcut());
             PlaybackDependency.Initialize();
             int result = 1;
             using (var context = new ApplicationContext())
@@ -265,6 +306,7 @@ namespace ElevenLabsMusicGenerator.Tests
                 if (args.Length == 2 && args[0] == "--live-plan-smoke") return RunLivePlanSmoke(args[1]);
                 if (args.Length == 3 && args[0] == "--live-plan-compose-smoke") return RunLivePlanComposeSmoke(args[1], args[2]);
                 if (args.Length == 2 && args[0] == "--private-updater-smoke") return RunPrivateUpdaterSmoke(args[1]);
+                Run("Control+Backspace uses native word editing", TestWordEditing);
                 Run("All dropdowns support multi-letter navigation", TestDropdownPrefixes);
                 Run("Video soundtrack multipart, limits, stems and keyboard", TestVideoSoundtrack);
                 Run("Soundtrack progress is truthful, stable and accessible", TestSoundtrackProgress);
@@ -512,11 +554,18 @@ namespace ElevenLabsMusicGenerator.Tests
         private static void TestMainModelSelector()
         {
             new AppSettings { DefaultLengthSeconds = 120, OutputFormat = "mp3_48000_192" }.Save();
+            var ini = IniFile.Load(AppPaths.SettingsPath);
+            ini.Set("General", "ModelId", "music_v1");
+            ini.Save(AppPaths.SettingsPath, null);
+            var migrated = AppSettings.Load();
+            Assert(migrated.MigratedMusicV1 && migrated.ModelId == "music_v2_5" && migrated.DefaultLengthSeconds == 120 &&
+                migrated.OutputFormat == "mp3_48000_192", "Legacy Music v1 must migrate without resetting other settings.");
+
             using (var form = new MainForm(null))
             {
                 var selector = Descendants(form).OfType<ComboBox>().FirstOrDefault(c => c.AccessibleName == "Model");
                 Assert(selector != null, "The main window needs a Model selector.");
-                Assert(selector.Items.Cast<string>().SequenceEqual(new[] { "Sound Effects v3", "Music v2.5", "Music v2", "Music v1" }), "Sound Effects must be first, followed by newest Music first.");
+                Assert(selector.Items.Cast<string>().SequenceEqual(new[] { "Sound Effects v3", "Music v2.5", "Music v2" }), "Sound Effects must be first, followed by newest Music first.");
                 Assert(Convert.ToString(selector.SelectedItem) == "Music v2.5", "Display order must not change the saved or default model.");
                 Assert(selector.AccessibilityObject.KeyboardShortcut == "Alt+D", "Model must expose Alt+D.");
                 var handle = selector.Handle;

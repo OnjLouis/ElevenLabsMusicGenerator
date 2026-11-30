@@ -39,6 +39,7 @@ namespace ElevenLabsMusicGenerator
 
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
+                Application.AddMessageFilter(new WordDeletionShortcut());
                 AppPaths.EnsureUserFolders();
                 AppLog.Initialize();
                 ProgramUpdater.ScheduleCleanupFromCommandLine(args);

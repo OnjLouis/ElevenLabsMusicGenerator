@@ -35,7 +35,7 @@ namespace ElevenLabsMusicGenerator
         private CancellationTokenSource cancellation;
         private bool readingVideos;
         public readonly List<string> Completed = new List<string>();
-        private static readonly string[] Models = { "music_v2_5", "music_v2", "music_v1" };
+        private static readonly string[] Models = { "music_v2_5", "music_v2" };
         private static readonly string[] Formats = { "mp3_44100_128", "mp3_44100_192", "pcm_44100", "mp3_48000_192", "mp3_48000_240", "mp3_48000_320" };
 
         public VideoSoundtrackForm(AppSettings settings)
@@ -58,7 +58,7 @@ namespace ElevenLabsMusicGenerator
             var formats = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill };
             formats.Controls.Add(new Label { Text = "&Model:", AutoSize = true }); formats.Controls.Add(model);
             formats.Controls.Add(new Label { Text = "F&ormat:", AutoSize = true }); formats.Controls.Add(format); root.Controls.Add(formats);
-            model.Items.AddRange(new object[] { "Music v2.5", "Music v2", "Music v1" }); model.SelectedIndex = 0;
+            model.Items.AddRange(new object[] { "Music v2.5", "Music v2" }); model.SelectedIndex = 0;
             format.Items.AddRange(new object[] { "MP3 44.1 kHz, 128 kbps", "MP3 44.1 kHz, 192 kbps", "PCM WAV 44.1 kHz", "MP3 48 kHz, 192 kbps", "MP3 48 kHz, 240 kbps", "MP3 48 kHz, 320 kbps" });
             format.SelectedIndex = Math.Max(0, Array.IndexOf(Formats, settings.OutputFormat));
             root.Controls.Add(status); root.Controls.Add(elapsed); root.Controls.Add(progress); root.Controls.Add(results);

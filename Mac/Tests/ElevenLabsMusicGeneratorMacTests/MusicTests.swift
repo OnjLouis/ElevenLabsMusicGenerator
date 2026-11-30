@@ -58,8 +58,24 @@ final class MusicTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: folder.appendingPathComponent("Prompt Draft.txt").path))
     }
 
+    func testRetiredMusicPreferencesMigrateWithoutResettingOtherFields() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var previous = AppPreferences()
+        previous.model = "music_v1"
+        previous.durationSeconds = 135
+        previous.outputFolder = "/example/saved music"
+        defaults.set(try JSONEncoder().encode(previous), forKey: "preferences")
+        let migrated = AppPreferences.load(from: defaults)
+        XCTAssertEqual(migrated.model, MusicModel.v25.rawValue)
+        XCTAssertEqual(migrated.durationSeconds, 135)
+        XCTAssertEqual(migrated.outputFolder, previous.outputFolder)
+        XCTAssertNil(MusicModel(rawValue: "music_v1"))
+    }
+
     func testModelDisplayOrder() {
-        XCTAssertEqual(MusicModel.allCases, [.soundEffects, .v25, .v2, .v1])
+        XCTAssertEqual(MusicModel.allCases, [.soundEffects, .v25, .v2])
         XCTAssertEqual(AppPreferences().model, MusicModel.v25.rawValue)
     }
     func testConfirmationWording() {

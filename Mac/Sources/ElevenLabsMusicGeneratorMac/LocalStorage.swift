@@ -21,9 +21,10 @@ struct AppPreferences: Codable {
         set { soundEffects = newValue }
     }
 
-    static func load(from defaults: UserDefaults = .standard) -> AppPreferences {
+    static func load(from defaults: UserDefaults = .standard, onMusicV1Migration: () -> Void = {}) -> AppPreferences {
         guard let data = defaults.data(forKey: "preferences"),
               var decoded = try? JSONDecoder().decode(AppPreferences.self, from: data) else { return AppPreferences() }
+        if decoded.model == "music_v1" { onMusicV1Migration() }
         decoded.model = (MusicModel.fromSavedValue(decoded.model) ?? .v25).rawValue
         return decoded
     }

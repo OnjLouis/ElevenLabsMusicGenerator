@@ -47,9 +47,7 @@ namespace ElevenLabsMusicGenerator
             if (modelId == MusicGenerationRequest.SoundEffectsModel) return TestSoundEffectsKey();
             var planModel = modelId == "music_v2" ? modelId : "music_v2_5";
             CreateCompositionPlan("A short instrumental piano phrase", 3, planModel, CancellationToken.None);
-            return modelId == "music_v1"
-                ? "Music API key accepted through a v2.5 plan request. Music v1 was not tested directly; no music was generated."
-                : "Music API key accepted. No music was generated.";
+            return "Music API key accepted. No music was generated.";
         }
 
         private string TestSoundEffectsKey()
@@ -346,6 +344,8 @@ namespace ElevenLabsMusicGenerator
                 values["force_instrumental"] = requestData.Instrumental;
             }
             else values["composition_plan"] = requestData.Plan.ToPayload();
+            if (requestData.ModelId != "music_v2" && requestData.ModelId != "music_v2_5")
+                throw new InvalidDataException("Choose Music v2 or v2.5 before generating music.");
             values["model_id"] = requestData.ModelId;
             if (requestData.Seed.HasValue && requestData.Plan != null) values["seed"] = requestData.Seed.Value + variationIndex - 1;
             return new JavaScriptSerializer().Serialize(values);
