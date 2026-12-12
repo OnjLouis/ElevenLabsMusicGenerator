@@ -131,6 +131,44 @@ namespace ElevenLabsMusicGenerator.Tests
                 form.Close();
             }
         }
+        private delegate void WinEventCallback(IntPtr hook, uint kind, IntPtr window, int objectId, int child, uint thread, uint time);
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern IntPtr SetWinEventHook(uint first, uint last, IntPtr module, WinEventCallback callback, uint process, uint thread, uint flags);
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern bool UnhookWinEvent(IntPtr hook);
+
+        private static void TestTypedValueEvents()
+        {
+            using (var host = new Form { StartPosition = FormStartPosition.Manual, Location = new System.Drawing.Point(-2000, -2000) })
+            using (var combo = new PrefixComboBox { DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = "Voice" })
+            {
+                host.Controls.Add(combo);
+                combo.Items.AddRange(new object[] { "Amy", "Daniel", "Daria" });
+                combo.SelectedIndex = 0;
+                host.Show(); combo.Focus(); Application.DoEvents();
+                var values = new System.Collections.Generic.List<string>();
+                WinEventCallback callback = delegate(IntPtr h, uint kind, IntPtr window, int obj, int child, uint thread, uint time)
+                {
+                    const int clientObject = -4;
+                    if (window == combo.Handle && obj == clientObject && child == 0)
+                        values.Add(combo.AccessibilityObject.Value);
+                };
+                const uint valueChange = (uint)AccessibleEvents.ValueChange;
+                var hook = SetWinEventHook(valueChange, valueChange, IntPtr.Zero, callback, (uint)System.Diagnostics.Process.GetCurrentProcess().Id, 0, 0);
+                if (hook == IntPtr.Zero) throw new Exception("Could not listen for accessibility events.");
+                try
+                {
+                    foreach (char letter in "darz")
+                    {
+                        SendMessage(combo.Handle, 0x0102, new IntPtr(letter), IntPtr.Zero);
+                        Application.DoEvents();
+                    }
+                    Assert(values.SequenceEqual(new[] { "Daniel", "Daria" }), "Typing must expose each changed match exactly once. Received " + string.Join(", ", values.ToArray()));
+                }
+                finally { UnhookWinEvent(hook); GC.KeepAlive(callback); }
+            }
+        }
+
         [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
         private static extern IntPtr SendMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
         private static void TestDropdownPrefixes()
@@ -307,6 +345,7 @@ namespace ElevenLabsMusicGenerator.Tests
                 if (args.Length == 3 && args[0] == "--live-plan-compose-smoke") return RunLivePlanComposeSmoke(args[1], args[2]);
                 if (args.Length == 2 && args[0] == "--private-updater-smoke") return RunPrivateUpdaterSmoke(args[1]);
                 Run("Control+Backspace uses native word editing", TestWordEditing);
+                Run("Typed dropdown matches raise accessible value changes", TestTypedValueEvents);
                 Run("All dropdowns support multi-letter navigation", TestDropdownPrefixes);
                 Run("Video soundtrack multipart, limits, stems and keyboard", TestVideoSoundtrack);
                 Run("Soundtrack progress is truthful, stable and accessible", TestSoundtrackProgress);
@@ -369,6 +408,8 @@ namespace ElevenLabsMusicGenerator.Tests
                 Run("Sound Effects API key test checks audio", TestSoundEffectsApiKeyRequest);
                 Run("API key test reports balance permission", TestApiKeyBalancePermission);
                 Run("Subscription balance request and formatting", TestSubscriptionBalance);
+                Run("Windows 7 curl transport and key isolation", TestCurlTransport);
+                Run("Windows 7 update package and rollback", TestWin7UpdatePackage);
                 Run("Navigable credit balance report", TestCreditBalanceReport);
                 Run("Composition plan request and resume", TestCompositionPlanRequest);
                 Run("Detailed response audio and lyrics", TestDetailedResponse);
@@ -1372,6 +1413,132 @@ namespace ElevenLabsMusicGenerator.Tests
             try { SubscriptionBalance.Parse("{\"character_count\":4}"); }
             catch (InvalidDataException) { rejected = true; }
             Assert(rejected, "A missing limit must not be guessed.");
+        }
+
+        private static void TestCurlTransport()
+        {
+            var curlPath = Environment.GetEnvironmentVariable("ELEVENLABS_TEST_CURL_EXE");
+            if (string.IsNullOrWhiteSpace(curlPath)) curlPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "System32", "curl.exe");
+            Assert(File.Exists(curlPath), "A curl executable is required for the transport regression test.");
+            CurlTransport.TestExecutablePath = curlPath;
+            CurlTransport.TestAllowHttp = true;
+            CurlTransport.TestForceCurl = true;
+            try
+            {
+                var response = Encoding.UTF8.GetBytes("{\"character_count\":5,\"character_limit\":100}");
+                using (var server = new MockHttpServer(response, "200 OK", "application/json"))
+                {
+                    var balance = new ElevenLabsMusicClient("test-key", server.ApiRoot).GetSubscriptionBalance();
+                    server.Wait();
+                    Assert(balance.Remaining == 95, "The curl balance response was not parsed.");
+                    Assert(server.RequestText.Contains("xi-api-key: test-key"), "Curl did not send the API key header.");
+                    Assert(!CurlTransport.TestLastArguments.Contains("test-key"), "The API key leaked into curl process arguments.");
+                }
+                using (var server = new MockHttpServer(Encoding.UTF8.GetBytes("{}"), "403 Forbidden", "application/json"))
+                {
+                    var result = new ElevenLabsMusicClient("test-key", server.ApiRoot).TestBalanceAccess();
+                    server.Wait();
+                    Assert(result.Contains("user_read"), "Curl did not preserve API permission errors.");
+                }
+                using (var server = new MockHttpServer(new byte[] { 1, 2, 3 }, "200 OK", "audio/mpeg"))
+                {
+                    var result = new ElevenLabsMusicClient("test-key", server.ApiRoot).TestApiKey(MusicGenerationRequest.SoundEffectsModel);
+                    server.Wait();
+                    Assert(result.Contains("accepted"), "Curl could not read an audio response.");
+                    Assert(server.RequestText.Contains("\"duration_seconds\":0.5"), "Curl did not send the request body.");
+                }
+                var planJson = "{\"chunks\":[{\"text\":\"[Verse]\\nOne line\",\"duration_ms\":3000}]}";
+                using (var server = new MockHttpServer(Encoding.UTF8.GetBytes(planJson), "200 OK", "application/json"))
+                {
+                    var plan = new ElevenLabsMusicClient("test-key", server.ApiRoot).CreateCompositionPlan("gentle piano", 3, "music_v2_5", CancellationToken.None);
+                    server.Wait();
+                    Assert(plan.Sections.Count == 1 && plan.Sections[0].Name == "Verse", "Curl did not decode the music plan.");
+                }
+                var outputFolder = Path.Combine(AppPaths.AppFolder, "Curl Output");
+                Directory.CreateDirectory(outputFolder);
+                try
+                {
+                    var request = new MusicGenerationRequest { Prompt = "A short piano phrase", BaseName = "Curl",
+                        OutputFolder = outputFolder, ModelId = "music_v2_5", OutputFormat = "mp3_44100_128", LengthSeconds = 3, Variations = 1 };
+                    using (var server = new MockHttpServer(Encoding.ASCII.GetBytes("ID3mock-audio"), "200 OK", "audio/mpeg"))
+                    {
+                        var result = new ElevenLabsMusicClient("test-key", server.ApiRoot).GenerateOne(request, request.OutputPaths()[0], 1, CancellationToken.None, null);
+                        server.Wait();
+                        Assert(File.ReadAllBytes(result.OutputPath).Length == 13, "Curl did not save the generated audio.");
+                        Assert(result.SongId == "mock-song", "Curl lost the response song ID.");
+                        Assert(server.RequestText.Contains("\"prompt\":\"A short piano phrase\""), "Curl did not send the music prompt.");
+                    }
+                    using (var server = new MockHttpServer(Encoding.UTF8.GetBytes("{\"releases\":[]}"), "200 OK", "application/json"))
+                    {
+                        var text = CurlTransport.GetString(server.ApiRoot + "/releases");
+                        server.Wait();
+                        Assert(text.Contains("releases"), "Curl could not read updater metadata.");
+                    }
+                    using (var server = new MockHttpServer(new byte[] { 4, 5, 6 }))
+                    {
+                        var destination = Path.Combine(outputFolder, "download.bin");
+                        CurlTransport.DownloadFile(server.ApiRoot + "/asset", destination);
+                        server.Wait();
+                        Assert(File.ReadAllBytes(destination).SequenceEqual(new byte[] { 4, 5, 6 }), "Curl could not download an update asset.");
+                    }
+                }
+                finally { Directory.Delete(outputFolder, true); }
+                Assert(CurlTransport.TestLastTemporaryFolder == null || !Directory.Exists(CurlTransport.TestLastTemporaryFolder),
+                    "Curl left a request staging folder behind.");
+            }
+            finally
+            {
+                CurlTransport.TestForceCurl = false;
+                CurlTransport.TestAllowHttp = false;
+                CurlTransport.TestExecutablePath = null;
+            }
+        }
+
+        private static void TestWin7UpdatePackage()
+        {
+            var root = Path.Combine(AppPaths.AppFolder, "Win7 updater test");
+            var stage = Path.Combine(root, "stage");
+            var target = Path.Combine(root, "target");
+            var rollback = Path.Combine(root, "rollback");
+            Directory.CreateDirectory(stage);
+            Directory.CreateDirectory(target);
+            Directory.CreateDirectory(rollback);
+            File.Copy(Application.ExecutablePath, Path.Combine(stage, "ElevenLabsMusicGenerator.exe"));
+            File.WriteAllText(Path.Combine(stage, "Manual.html"), "new manual");
+            File.WriteAllText(Path.Combine(stage, "LICENSE.txt"), "license");
+            var validate = typeof(ProgramUpdater).GetMethod("ValidateStagedPackage", BindingFlags.NonPublic | BindingFlags.Static);
+            var restore = typeof(ProgramUpdater).GetMethod("RestoreRollback", BindingFlags.NonPublic | BindingFlags.Static);
+            CurlTransport.TestForceCurl = true;
+            try
+            {
+                try
+                {
+                    validate.Invoke(null, new object[] { stage, Program.Version });
+                    throw new Exception("The updater accepted a Windows 7 package without its TLS transport.");
+                }
+                catch (TargetInvocationException ex)
+                {
+                    Assert(ex.InnerException is InvalidDataException, "Missing TLS transport raised the wrong error.");
+                }
+                var newTransport = Path.Combine(stage, "Win7Transport");
+                Directory.CreateDirectory(newTransport);
+                foreach (var name in new[] { "curl.exe", "curl-ca-bundle.crt", "COPYING.txt" })
+                    File.WriteAllText(Path.Combine(newTransport, name), "new " + name);
+                validate.Invoke(null, new object[] { stage, Program.Version });
+                var oldTransport = Path.Combine(rollback, "Win7Transport");
+                Directory.CreateDirectory(Path.Combine(oldTransport, "dep"));
+                File.WriteAllText(Path.Combine(oldTransport, "curl.exe"), "old curl");
+                File.WriteAllText(Path.Combine(oldTransport, "dep", "LICENSE.txt"), "old dependency licence");
+                Directory.CreateDirectory(Path.Combine(target, "Win7Transport"));
+                File.WriteAllText(Path.Combine(target, "Win7Transport", "curl.exe"), "new curl");
+                restore.Invoke(null, new object[] { target, rollback });
+                Assert(File.ReadAllText(Path.Combine(target, "Win7Transport", "curl.exe")) == "old curl", "The updater did not restore the old transport.");
+                Assert(File.Exists(Path.Combine(target, "Win7Transport", "dep", "LICENSE.txt")), "The updater did not restore dependency notices.");
+            }
+            finally
+            {
+                CurlTransport.TestForceCurl = false;
+            }
         }
 
         private static void TestDetailedResponse()

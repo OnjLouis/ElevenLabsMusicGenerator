@@ -26,7 +26,7 @@ namespace ElevenLabsMusicGenerator
             var target = Required(options, "--update-target");
             var updaterRoot = Application.StartupPath;
             var rollback = Path.Combine(updaterRoot, "rollback");
-            bool rollbackNeeded = false;
+            var rollbackNeeded = false;
             try
             {
                 var waitPid = int.Parse(Required(options, "--update-wait-pid"));
@@ -50,10 +50,21 @@ namespace ElevenLabsMusicGenerator
                     var existing = Path.Combine(targetRoot, name);
                     if (File.Exists(existing)) File.Copy(existing, Path.Combine(rollback, name), true);
                 }
+                if (CurlTransport.UseForCurrentSystem)
+                {
+                    var existingTransport = Path.Combine(targetRoot, "Win7Transport");
+                    if (!Directory.Exists(existingTransport)) throw new InvalidDataException("The existing Windows 7 TLS transport is missing.");
+                    CopyDirectory(existingTransport, Path.Combine(rollback, "Win7Transport"));
+                }
                 SaveUpdateBackup(targetRoot, rollback);
-
                 rollbackNeeded = true;
                 foreach (var name in ProgramFiles) File.Copy(Path.Combine(stage, name), Path.Combine(targetRoot, name), true);
+                if (CurlTransport.UseForCurrentSystem)
+                {
+                    var targetTransport = Path.Combine(targetRoot, "Win7Transport");
+                    RejectReparsePoint(targetTransport);
+                    CopyDirectory(Path.Combine(stage, "Win7Transport"), targetTransport);
+                }
 
                 var targetExe = Path.Combine(targetRoot, ProgramFiles[0]);
 #if PRIVATE_TEST
@@ -128,6 +139,11 @@ namespace ElevenLabsMusicGenerator
 
         private static void DownloadFile(string url, string destination)
         {
+            if (CurlTransport.UseForCurrentSystem)
+            {
+                CurlTransport.DownloadFile(url, destination);
+                return;
+            }
             ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;
             using (var client = new WebClient())
             {
@@ -164,6 +180,16 @@ namespace ElevenLabsMusicGenerator
             {
                 if (!File.Exists(Path.Combine(stage, name))) throw new InvalidDataException("The signed package is missing " + name + ".");
             }
+            if (Directory.Exists(Path.Combine(stage, "Win7Transport")) != CurlTransport.UseForCurrentSystem)
+                throw new InvalidDataException("The signed package is for a different Windows edition.");
+            if (CurlTransport.UseForCurrentSystem)
+            {
+                foreach (var name in new[] { "curl.exe", "curl-ca-bundle.crt", "COPYING.txt" })
+                {
+                    if (!File.Exists(Path.Combine(stage, Path.Combine("Win7Transport", name))))
+                        throw new InvalidDataException("The signed Windows 7 package is missing " + name + ".");
+                }
+            }
             Version expected;
             Version actual;
             var versionText = FileVersionInfo.GetVersionInfo(Path.Combine(stage, ProgramFiles[0])).FileVersion;
@@ -185,6 +211,15 @@ namespace ElevenLabsMusicGenerator
                     var path = Path.Combine(rollback, name);
                     if (File.Exists(path)) archive.CreateEntryFromFile(path, name, CompressionLevel.Optimal);
                 }
+                var transport = Path.Combine(rollback, "Win7Transport");
+                if (Directory.Exists(transport))
+                {
+                    foreach (var path in Directory.GetFiles(transport, "*", SearchOption.AllDirectories))
+                    {
+                        var entry = "Win7Transport/" + path.Substring(transport.Length + 1).Replace('\\', '/');
+                        archive.CreateEntryFromFile(path, entry, CompressionLevel.Optimal);
+                    }
+                }
             }
             foreach (var old in new DirectoryInfo(backups).GetFiles("Update-before-*.zip").OrderByDescending(file => file.CreationTimeUtc).Skip(3))
             {
@@ -201,6 +236,34 @@ namespace ElevenLabsMusicGenerator
                 if (File.Exists(source)) File.Copy(source, Path.Combine(fullTarget, name), true);
                 else if (File.Exists(Path.Combine(fullTarget, name))) File.Delete(Path.Combine(fullTarget, name));
             }
+            var previousTransport = Path.Combine(rollback, "Win7Transport");
+            if (Directory.Exists(previousTransport))
+            {
+                var installedTransport = Path.Combine(fullTarget, "Win7Transport");
+                CopyDirectory(previousTransport, installedTransport);
+            }
+        }
+
+        private static void CopyDirectory(string source, string destination)
+        {
+            RejectReparsePoint(source);
+            if (Directory.Exists(destination)) RejectReparsePoint(destination);
+            Directory.CreateDirectory(destination);
+            foreach (var file in Directory.GetFiles(source))
+            {
+                RejectReparsePoint(file);
+                var target = Path.Combine(destination, Path.GetFileName(file));
+                if (File.Exists(target)) RejectReparsePoint(target);
+                File.Copy(file, target, true);
+            }
+            foreach (var folder in Directory.GetDirectories(source))
+                CopyDirectory(folder, Path.Combine(destination, Path.GetFileName(folder)));
+        }
+
+        private static void RejectReparsePoint(string path)
+        {
+            if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+                throw new InvalidDataException("The Windows 7 TLS transport contains a filesystem link.");
         }
 
         private static void WriteUpdateError(string targetRoot, Exception exception)

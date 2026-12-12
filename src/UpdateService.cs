@@ -17,6 +17,7 @@ namespace ElevenLabsMusicGenerator
         public const string ProjectUrl = "https://github.com/OnjLouis/ElevenLabsMusicGenerator";
         private const string UserAgent = "ElevenLabs Music Generator updater";
         private const string PackageName = "ElevenLabsMusicGenerator.zip";
+        private const string Windows7PackageName = "ElevenLabsMusicGenerator-Win7.zip";
         private const string PublicKeyXml = "<RSAKeyValue><Modulus>qAq36snfomNcs9BJHxm5fQyD8q9NHOYlnjozQIo79eacf6zaOE5WXx8iPHPu7LbSuLLVHKWVNpLQqDSn/2SwdBVIpkTeVMmUjvCqfeICVWwuyw1R0kzLtyfrz2Z3tsTa0bXaVITgAsEF9IAbBuCz99jMuaFut4oPjLaJqlyWnmv+2iQxhzS5G6oreWyWK3SHDWhEeu+8dQmgz3cO03XcOcXnPYSbPPBf3EGg4934jNE7e+VtB9bytQn45NIhjQ1CIv2MVuWwEuXA6fxvk3x7w6CgPrsihR521MmBxXhQeoPJzTiMdFQxKKxqtNi2PHqErfpgKKk0Rmz+WeaZUOfQIoPeNiSrWxoQhxorXXEx2Rz3Czgmi/oIIk0UeO3fwD34YN5rDJ4zARTlL4y+xsjtsj8H5y6nF8ZQBZFR/s71n3FrAT/cx93bX8U+h4IEZGYyZ70RJNL3fzOAVz+C/DcanLbzz1zQsfP9eD0H0YbGfc56ib+L57Ky22ZvWJ9+wUB9</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>";
 
         public static void CheckAutomatically(IWin32Window owner, AppSettings settings)
@@ -150,6 +151,14 @@ namespace ElevenLabsMusicGenerator
                 Directory.CreateDirectory(updaterRoot);
                 var updaterPath = Path.Combine(updaterRoot, "ElevenLabs Music Generator Updater.exe");
                 File.Copy(Application.ExecutablePath, updaterPath, true);
+                if (CurlTransport.UseForCurrentSystem)
+                {
+                    var source = Path.Combine(AppPaths.AppFolder, "Win7Transport");
+                    var transport = Path.Combine(updaterRoot, "Win7Transport");
+                    Directory.CreateDirectory(transport);
+                    File.Copy(Path.Combine(source, "curl.exe"), Path.Combine(transport, "curl.exe"), true);
+                    File.Copy(Path.Combine(source, "curl-ca-bundle.crt"), Path.Combine(transport, "curl-ca-bundle.crt"), true);
+                }
                 var arguments = "--apply-update --update-url " + Quote(package.Zip.BrowserDownloadUrl) +
                     " --signature-url " + Quote(package.Signature.BrowserDownloadUrl) +
                     " --update-version " + Quote(expectedVersion) +
@@ -167,10 +176,9 @@ namespace ElevenLabsMusicGenerator
 
         private static List<GitHubReleaseInfo> FetchReleases()
         {
-            using (var client = CreateClient())
-            {
-                var json = client.DownloadString(ProjectUrl.Replace("https://github.com/", "https://api.github.com/repos/") + "/releases?per_page=100");
-                var values = new JavaScriptSerializer().DeserializeObject(json) as object[];
+            var url = ProjectUrl.Replace("https://github.com/", "https://api.github.com/repos/") + "/releases?per_page=100";
+            var json = CurlTransport.UseForCurrentSystem ? CurlTransport.GetString(url) : DownloadString(url);
+            var values = new JavaScriptSerializer().DeserializeObject(json) as object[];
                 var releases = new List<GitHubReleaseInfo>();
                 if (values == null) return releases;
                 foreach (var value in values)
@@ -194,23 +202,28 @@ namespace ElevenLabsMusicGenerator
                     }
                     releases.Add(release);
                 }
-                return releases;
-            }
+            return releases;
+        }
+
+        private static string DownloadString(string url)
+        {
+            using (var client = CreateClient()) return client.DownloadString(url);
         }
 
         private static GitHubReleaseInfo LatestVersionedRelease(IEnumerable<GitHubReleaseInfo> releases)
         {
             return releases.Select(item => new { Release = item, Version = ParseVersion(item.TagName) })
-                .Where(item => item.Version != null && !item.Release.Draft && !item.Release.Prerelease)
+                .Where(item => item.Version != null && !item.Release.Draft && !item.Release.Prerelease && FindPackage(item.Release) != null)
                 .OrderByDescending(item => item.Version).Select(item => item.Release).FirstOrDefault();
         }
 
         private static SignedPackage FindPackage(GitHubReleaseInfo release)
         {
             if (release == null) return null;
-            var zip = release.Assets.FirstOrDefault(item => item.Name.Equals(PackageName, StringComparison.OrdinalIgnoreCase));
+            var name = CurlTransport.UseForCurrentSystem ? Windows7PackageName : PackageName;
+            var zip = release.Assets.FirstOrDefault(item => item.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
             if (zip == null) return null;
-            var signature = release.Assets.FirstOrDefault(item => item.Name.Equals(PackageName + ".sig", StringComparison.OrdinalIgnoreCase));
+            var signature = release.Assets.FirstOrDefault(item => item.Name.Equals(name + ".sig", StringComparison.OrdinalIgnoreCase));
             return new SignedPackage { Zip = zip, Signature = signature };
         }
 

@@ -2,7 +2,8 @@
 param(
     [Parameter(Mandatory = $true)]
     [string]$OutputRoot,
-    [string]$SigningKeyPath
+    [string]$SigningKeyPath,
+    [string]$CurlDistribution
 )
 
 $ErrorActionPreference = 'Stop'
@@ -10,7 +11,8 @@ $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $source = Join-Path $root 'src'
 $portable = Join-Path $OutputRoot 'portable'
 $executable = Join-Path $portable 'ElevenLabsMusicGenerator.exe'
-$archive = Join-Path $OutputRoot 'ElevenLabsMusicGenerator.zip'
+$archiveName = if ($CurlDistribution) { 'ElevenLabsMusicGenerator-Win7.zip' } else { 'ElevenLabsMusicGenerator.zip' }
+$archive = Join-Path $OutputRoot $archiveName
 $signature = $archive + '.sig'
 
 if (Test-Path -LiteralPath $OutputRoot) {
@@ -27,13 +29,27 @@ if (-not (Test-Path -LiteralPath $compiler)) {
 
 New-Item -ItemType Directory -Path $portable | Out-Null
 $sources = Get-ChildItem -LiteralPath $source -Filter '*.cs' | Sort-Object Name | ForEach-Object FullName
-& $compiler /nologo /target:winexe /optimize+ "/out:$executable" "/reference:$root\Dependencies\NAudio.dll" "/resource:$root\Dependencies\NAudio.dll,ElevenLabsMusicGenerator.NAudio.dll" /reference:System.dll /reference:System.Core.dll /reference:System.Security.dll /reference:System.Runtime.Serialization.dll /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Web.dll /reference:System.Web.Extensions.dll /reference:System.IO.Compression.dll /reference:System.IO.Compression.FileSystem.dll $sources
+$edition = if ($CurlDistribution) { @('/define:WIN7_PACKAGE', '/platform:x64') } else { @() }
+& $compiler @edition /nologo /target:winexe /optimize+ "/out:$executable" "/reference:$root\Dependencies\NAudio.dll" "/resource:$root\Dependencies\NAudio.dll,ElevenLabsMusicGenerator.NAudio.dll" /reference:System.dll /reference:System.Core.dll /reference:System.Security.dll /reference:System.Runtime.Serialization.dll /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Web.dll /reference:System.Web.Extensions.dll /reference:System.IO.Compression.dll /reference:System.IO.Compression.FileSystem.dll $sources
 if ($LASTEXITCODE -ne 0) {
     throw 'Build failed.'
 }
 
 Copy-Item -LiteralPath (Join-Path $root 'Manual.html') -Destination $portable
 Copy-Item -LiteralPath (Join-Path $root 'LICENSE.txt') -Destination $portable
+if ($CurlDistribution) {
+    $binary = Join-Path $CurlDistribution 'bin\curl.exe'
+    $certificates = Join-Path $CurlDistribution 'bin\curl-ca-bundle.crt'
+    $license = Join-Path $CurlDistribution 'COPYING.txt'
+    $dependencies = Join-Path $CurlDistribution 'dep'
+    foreach ($required in @($binary, $certificates, $license, $dependencies)) {
+        if (-not (Test-Path -LiteralPath $required)) { throw "Incomplete curl distribution: $required" }
+    }
+    $transport = Join-Path $portable 'Win7Transport'
+    New-Item -ItemType Directory -Path $transport | Out-Null
+    Copy-Item -LiteralPath $binary, $certificates, $license -Destination $transport
+    Copy-Item -LiteralPath $dependencies -Destination $transport -Recurse
+}
 Get-ChildItem -LiteralPath $portable | Compress-Archive -DestinationPath $archive -CompressionLevel Optimal
 
 if ($SigningKeyPath) {

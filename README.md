@@ -33,3 +33,9 @@ The [Windows manual](Manual.html) and [Mac manual](Mac/Manual.html) describe the
 Press F1 for help with the focused control. Audio Settings brings output-device selection, default format and optional sequential playback together in Preferences or Settings.
 
 For speech, dialogue, transcription, voice conversion and automatic dubbing, see the [companion ElevenLabs Speech Generator](https://github.com/OnjLouis/ElevenLabsSpeechGenerator).
+
+## Windows 7 compatibility
+
+On Windows 7 SP1 x64 with .NET Framework 4.8 and Universal CRT, extract the entire Win7 ZIP into a separate folder. Keep Win7Transport beside the program. Older personal builds need this one manual upgrade. The compatibility edition checks for its own signed Win7 updates. Other Windows users should use the standard ZIP.
+
+Build the standard and Windows 7 packages from the same version. For the second build pass the extracted official curl for Windows x64 distribution to Build.ps1 with -CurlDistribution and use a fresh output folder. Verify the x64 archive and the current Mozilla CA bundle against the hashes on curl.se. If the distribution omits the bundle, place cacert.pem in its bin folder as curl-ca-bundle.crt before building. Publish both ZIPs with their separate signatures under the same version tag. Each updater requires its matching package.

@@ -66,7 +66,7 @@ namespace ElevenLabsMusicGenerator
             try
             {
                 using (var output = request.GetRequestStream()) output.Write(bytes, 0, bytes.Length);
-                using (var response = (HttpWebResponse)request.GetResponse())
+                using (var response = request.GetResponse())
                 using (var audio = response.GetResponseStream())
                 {
                     if (!response.ContentType.StartsWith("audio/", StringComparison.OrdinalIgnoreCase))
@@ -94,7 +94,7 @@ namespace ElevenLabsMusicGenerator
             request.ReadWriteTimeout = 15000;
             try
             {
-                using (var response = (HttpWebResponse)request.GetResponse())
+                using (var response = request.GetResponse())
                 using (var reader = new StreamReader(response.GetResponseStream()))
                     return SubscriptionBalance.Parse(reader.ReadToEnd());
             }
@@ -139,7 +139,7 @@ namespace ElevenLabsMusicGenerator
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     using (var output = webRequest.GetRequestStream()) output.Write(bytes, 0, bytes.Length);
-                    using (var response = (HttpWebResponse)webRequest.GetResponse())
+                    using (var response = webRequest.GetResponse())
                     using (var reader = new StreamReader(response.GetResponseStream()))
                         return MusicCompositionPlan.FromJson(reader.ReadToEnd());
                 }
@@ -198,7 +198,7 @@ namespace ElevenLabsMusicGenerator
                 using (cancellationToken.Register(delegate { try { webRequest.Abort(); } catch { } }))
                 {
                     using (var requestStream = webRequest.GetRequestStream()) requestStream.Write(bodyBytes, 0, bodyBytes.Length);
-                    using (var response = (HttpWebResponse)webRequest.GetResponse())
+                    using (var response = webRequest.GetResponse())
                     using (var responseStream = response.GetResponseStream())
                     {
                         var rawTarget = requestData.OutputFormat.StartsWith("pcm_", StringComparison.OrdinalIgnoreCase) ? pcmPartPath : audioPartPath;
@@ -307,17 +307,9 @@ namespace ElevenLabsMusicGenerator
             }
         }
 
-        private HttpWebRequest CreateRequest(string url, string method)
+        private IApiRequest CreateRequest(string url, string method)
         {
-            ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;
-            var request = (HttpWebRequest)WebRequest.Create(url);
-            request.Method = method;
-            request.Timeout = RequestTimeoutMilliseconds;
-            request.ReadWriteTimeout = RequestTimeoutMilliseconds;
-            request.UserAgent = "ElevenLabs Music Generator/" + AppVersion.Short;
-            request.Accept = "*/*";
-            request.Headers["xi-api-key"] = apiKey;
-            return request;
+            return ApiTransport.Create(url, method, apiKey, RequestTimeoutMilliseconds);
         }
 
         private static string BuildRequestBody(MusicGenerationRequest requestData, int variationIndex)
@@ -398,7 +390,7 @@ namespace ElevenLabsMusicGenerator
             return new ElevenLabsApiException(message, statusCode, body, exception);
         }
 
-        private static string ExtractErrorMessage(string body)
+        internal static string ExtractErrorMessage(string body)
         {
             if (string.IsNullOrWhiteSpace(body)) return string.Empty;
             try

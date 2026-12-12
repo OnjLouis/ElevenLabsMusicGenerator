@@ -121,8 +121,6 @@ namespace ElevenLabsMusicGenerator
             var end = Encoding.ASCII.GetBytes("--" + boundary + "--\r\n");
             var request = CreateRequest(apiRoot + "/v1/music/video-to-music?output_format=" + Uri.EscapeDataString(input.OutputFormat), "POST");
             request.ContentType = "multipart/form-data; boundary=" + boundary;
-            request.AllowAutoRedirect = false;
-            request.AllowWriteStreamBuffering = false;
             request.ContentLength = parts.Sum(x => (long)x.Key.Length + (x.Value == null ? 0 : x.Value.Bytes + 2)) + end.Length;
             try
             {
@@ -145,7 +143,7 @@ namespace ElevenLabsMusicGenerator
                         upload.Write(end, 0, end.Length);
                     }
                     report(new SoundtrackProgress(SoundtrackStage.Waiting));
-                    using (var response = (HttpWebResponse)request.GetResponse())
+                    using (var response = request.GetResponse())
                     {
                         var type = response.ContentType ?? "";
                         if (type.StartsWith("text/", StringComparison.OrdinalIgnoreCase) || type.Contains("json")) throw new InvalidDataException("ElevenLabs returned a document instead of soundtrack audio.");

@@ -3,6 +3,10 @@ import AppKit
 @MainActor
 enum VersionHistory {
     static let text = """
+    1.5.4
+
+    A separate Windows 7 x64 download now receives signed updates. Music and sound effect generation on Mac is unchanged.
+
     1.5.3
 
     Command+Backspace deletes the previous word or the selected text in editable fields. Saved Music v1 settings now select Music v2.5. Previously generated audio stays available.
